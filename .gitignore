@@ -1,0 +1,9 @@
+.env
+jobs/*
+!jobs/example.json
+*.log
+*.published.json
+*.mp4
+*.mov
+.DS_Store
+node_modules/
