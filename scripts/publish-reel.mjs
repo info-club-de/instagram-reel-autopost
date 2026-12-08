@@ -26,6 +26,7 @@ import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
+import { Resolver } from "node:dns/promises";
 
 const VERSION = process.env.IG_GRAPH_VERSION || "v23.0";
 const GRAPH = `https://graph.instagram.com/${VERSION}`;
@@ -125,7 +126,18 @@ async function serveFile(file) {
   });
 
   const url = `${host}/${name}`;
-  for (let i = 0; ; i++) { // a new quick tunnel needs a few seconds before its DNS answers
+  // Ask public resolvers first: asking the system resolver before the record exists gets the NXDOMAIN
+  // cached (macOS keeps it for minutes) and every later check fails with ENOTFOUND.
+  const pub = new Resolver();
+  pub.setServers(["1.1.1.1", "8.8.8.8"]);
+  const hostname = new URL(host).hostname;
+  for (let i = 0; ; i++) {
+    const found = await pub.resolve4(hostname).then((a) => a.length > 0).catch(() => false);
+    if (found) break;
+    if (i >= 40) { stop(); throw new Error("tunnel hostname never resolved"); }
+    await sleep(3000);
+  }
+  for (let i = 0; ; i++) { // then the system resolver and the tunnel itself
     const head = await fetch(url, { method: "HEAD" }).catch(() => null);
     if (head?.ok) break;
     if (i >= 40) { stop(); throw new Error("tunnel URL never answered"); }
